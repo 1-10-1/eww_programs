@@ -4,14 +4,14 @@
 #include <sys/un.h>
 
 #include <array>
+#include <chrono>
+#include <thread>
 
 #include <fmt/core.h>
 
 #if DEBUG && 0
 #    error Dont build in debug mode.
 #endif
-
-static int sockfd { -1 };
 
 static constexpr std::array icons { "󰄰", "󰄰", "󰄰", "󰄰", "󰄰",
                                     "󰄯", "󰄯", "󰄯", "󰄯", "󰄯" };
@@ -32,11 +32,6 @@ void update_workspace(int active_workspace)
 
 void sig_handler(int s)
 {
-    if (sockfd != -1)
-    {
-        close(sockfd);
-    };
-
     fmt::print("\nClosing socket and exitting..\n");
 
     exit(1);
@@ -44,59 +39,53 @@ void sig_handler(int s)
 
 auto main() -> int
 {
-    struct sigaction sigIntHandler
+    char const* HIS = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+
+    struct sockaddr_un addr;
+    int socketfd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+    if (socketfd == -1)
     {
-    };
-
-    sigIntHandler.sa_handler = sig_handler;
-    sigemptyset(&sigIntHandler.sa_mask);
-    sigIntHandler.sa_flags = 0;
-
-    sigaction(SIGINT, &sigIntHandler, nullptr);
-
-    const std::string sockfile =
-        fmt::format("/tmp/hypr/{}/.socket2.sock", getenv("HYPRLAND_INSTANCE_SIGNATURE"));
-
-    int sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
-
-    if (sockfd == -1)
-    {
-        fmt::print("Error creating the socket.\n");
+        fmt::println("Socket connection failed");
         return 1;
     }
 
-    sockaddr_un address { .sun_family = AF_UNIX };
-    strcpy(address.sun_path, sockfile.c_str());
+    addr.sun_family = AF_UNIX;
 
-    if (connect(sockfd, (sockaddr*)&address, sizeof(address)) == -1)
+    // socket path
+    std::string socketPath = "/tmp/hypr/" + std::string(HIS) + "/.socket2.sock";
+
+    strncpy(addr.sun_path, socketPath.c_str(), sizeof(addr.sun_path) - 1);
+
+    addr.sun_path[sizeof(addr.sun_path) - 1] = 0;
+
+    int l = sizeof(struct sockaddr_un);
+
+    if (connect(socketfd, (struct sockaddr*)&addr, l) == -1)
     {
-        fmt::print("Error connecting.\n");
-        close(sockfd);
+        fmt::println("Hyprland IPC: Unable to connect?");
         return 1;
     }
 
-    size_t n {};
-    std::string msg;
-    msg.resize(250);
+    auto* file = fdopen(socketfd, "r");
+
+    std::array<char, 1024> buffer {};
 
     while (true)
     {
-        memset(msg.data(), 0, msg.length());
+        memset(buffer.data(), 0, buffer.size());
 
-        n = read(sockfd, msg.data(), msg.size());
+        auto* recievedCharPtr = fgets(buffer.data(), 1024, file);
 
-        if (n < 0)
+        if (recievedCharPtr == nullptr)
         {
-            fmt::print("Error\n");
-            break;
-        }
-
-        if (n == 0)
-        {
-            break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
         }
 
         constexpr std::string_view delimiter = ">>";
+
+        std::string msg(buffer.data());
 
         auto delimiter_loc = msg.find(delimiter);
 
@@ -116,6 +105,4 @@ auto main() -> int
             update_workspace(atoi(data.c_str()));
         }
     }
-
-    close(sockfd);
 }
