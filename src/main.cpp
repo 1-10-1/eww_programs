@@ -41,7 +41,7 @@ auto main() -> int
 {
     char const* HIS = getenv("HYPRLAND_INSTANCE_SIGNATURE");
 
-    struct sockaddr_un addr;
+    sockaddr_un addr {};
     int socketfd = socket(AF_UNIX, SOCK_STREAM, 0);
 
     if (socketfd == -1)
@@ -55,13 +55,14 @@ auto main() -> int
     // socket path
     std::string socketPath = "/tmp/hypr/" + std::string(HIS) + "/.socket2.sock";
 
-    strncpy(addr.sun_path, socketPath.c_str(), sizeof(addr.sun_path) - 1);
+    strncpy(
+        static_cast<char*>(addr.sun_path), socketPath.c_str(), sizeof(addr.sun_path) - 1);
 
     addr.sun_path[sizeof(addr.sun_path) - 1] = 0;
 
     int l = sizeof(struct sockaddr_un);
 
-    if (connect(socketfd, (struct sockaddr*)&addr, l) == -1)
+    if (connect(socketfd, reinterpret_cast<sockaddr*>(&addr), l) == -1)
     {
         fmt::println("Hyprland IPC: Unable to connect?");
         return 1;
@@ -87,22 +88,18 @@ auto main() -> int
 
         std::string msg(buffer.data());
 
-        auto delimiter_loc = msg.find(delimiter);
+        auto delimiter_pos = msg.find(delimiter);
 
-        std::string event = msg.substr(0, delimiter_loc);
+        std::string event = msg.substr(0, delimiter_pos);
 
-        if (event == "activewindowv2")
+        if (event != "workspace")
         {
             continue;
         }
 
         std::string data =
-            msg.substr(msg.find(">>") + delimiter.size(),
-                       msg.find_first_of('\n') - delimiter.size() - event.size());
+            msg.substr(event.size() + delimiter.size(), msg.find_first_of('\n'));
 
-        if (event == "workspace")
-        {
-            update_workspace(atoi(data.c_str()));
-        }
+        update_workspace(atoi(data.c_str()));
     }
 }
