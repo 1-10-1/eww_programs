@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <csignal>
 #include <cstddef>
 #include <sys/socket.h>
@@ -9,28 +10,40 @@
 
 #include <fmt/core.h>
 
-#if DEBUG && 0
+#if DEBUG
 #    error Dont build in debug mode.
 #endif
 
-static constexpr std::array icons { "󰄰", "󰄰", "󰄰", "󰄰", "󰄰",
-                                    "󰄯", "󰄯", "󰄯", "󰄯", "󰄯" };
-
-void update_workspace(int active_workspace)
+struct Icon
 {
-    std::array icons_indices = { 0, 1, 2, 3, 4 };
+    inline static constexpr std::string_view active { "󰄯" },
+        inactive { "󰄰" };
+};
 
-    icons_indices[active_workspace - 1] = icons_indices[active_workspace - 1] + 5;
+void update_workspace(size_t active_workspace)
+{
+    static std::array<std::string_view, 5> icons;
+
+    icons.fill(Icon::inactive);
+
+    for (size_t i = 0; i < icons.size(); ++i)
+    {
+        if (active_workspace - 1 == i)
+        {
+            icons[i] = Icon::active;
+        }
+    }
+
     system(fmt::format("echo '(box (label :text \"{}  {}  {}  {}  {}\" ))'",
-                       icons[icons_indices[0]],
-                       icons[icons_indices[1]],
-                       icons[icons_indices[2]],
-                       icons[icons_indices[3]],
-                       icons[icons_indices[4]])
+                       icons[0],
+                       icons[1],
+                       icons[2],
+                       icons[3],
+                       icons[4])
                .c_str());
 }
 
-void sig_handler(int s)
+void sig_handler(int /* unused */)
 {
     fmt::print("\nClosing socket and exitting..\n");
 
@@ -39,7 +52,7 @@ void sig_handler(int s)
 
 auto main() -> int
 {
-    char const* HIS = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    using namespace std::chrono_literals;
 
     sockaddr_un addr {};
     int socketfd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -52,11 +65,12 @@ auto main() -> int
 
     addr.sun_family = AF_UNIX;
 
-    // socket path
-    std::string socketPath = "/tmp/hypr/" + std::string(HIS) + "/.socket2.sock";
+    std::string socketPath = fmt::format(
+        "/tmp/hypr/{}/.socket2.sock", getenv("HYPRLAND_INSTANCE_SIGNATURE"));
 
-    strncpy(
-        static_cast<char*>(addr.sun_path), socketPath.c_str(), sizeof(addr.sun_path) - 1);
+    strncpy(static_cast<char*>(addr.sun_path),
+            socketPath.c_str(),
+            sizeof(addr.sun_path) - 1);
 
     addr.sun_path[sizeof(addr.sun_path) - 1] = 0;
 
@@ -76,11 +90,12 @@ auto main() -> int
     {
         memset(buffer.data(), 0, buffer.size());
 
-        auto* recievedCharPtr = fgets(buffer.data(), 1024, file);
+        auto const* recievedCharPtr =
+            fgets(buffer.data(), buffer.size(), file);
 
         if (recievedCharPtr == nullptr)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::sleep_for(1ms);
             continue;
         }
 
@@ -97,9 +112,9 @@ auto main() -> int
             continue;
         }
 
-        std::string data =
-            msg.substr(event.size() + delimiter.size(), msg.find_first_of('\n'));
+        std::string data = msg.substr(event.size() + delimiter.size(),
+                                      msg.find_first_of('\n'));
 
-        update_workspace(atoi(data.c_str()));
+        update_workspace(static_cast<size_t>(atoi(data.c_str())));
     }
 }
