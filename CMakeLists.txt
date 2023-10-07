@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.0)
 cmake_policy(VERSION 3.0)
 cmake_policy(SET CMP0092 NEW)
-project(hypr_workspace)
+project(eww_utils)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,33 +15,43 @@ ENDIF(NOT CMAKE_BUILD_TYPE)
 
 add_subdirectory(lib)
 
-list(APPEND SOURCE_FILES
-    ${CMAKE_SOURCE_DIR}/src/main.cpp
-    ${CMAKE_SOURCE_DIR}/src/timer.cpp
-)
+function(make_target target_name source_files)
+    list(APPEND SOURCE_FILES
+        ${CMAKE_SOURCE_DIR}/src/sock.cpp
+    )
+    foreach(STRING ${source_files})
+        list(APPEND SOURCE_FILES
+            ${CMAKE_SOURCE_DIR}/src/${STRING}
+        )
+    endforeach()
 
-list(APPEND LIBS
-    fmt
-)
+    list(APPEND LIBS
+        fmt
+        nlohmann_json::nlohmann_json
+    )
 
-add_executable(${PROJECT_NAME} ${SOURCE_FILES})
-target_link_libraries(${PROJECT_NAME} ${LIBS})
-target_compile_definitions(
-    ${PROJECT_NAME} PUBLIC
-    FMT_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS
-    MAGIC_ENUM_RANGE_MIN=-1 MAGIC_ENUM_RANGE_MAX=1000
-)
-target_include_directories(${PROJECT_NAME} PRIVATE ./include)
+    add_executable(${target_name} ${SOURCE_FILES})
+    target_link_libraries(${target_name} ${LIBS})
+    target_compile_definitions(
+        ${target_name} PUBLIC FMT_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS
+    )
+    target_include_directories(${target_name} PRIVATE ./include)
 
-if(CMAKE_BUILD_TYPE MATCHES Debug)
-    target_compile_definitions(${PROJECT_NAME} PUBLIC DEBUG=true)
-else()
-    target_compile_definitions(${PROJECT_NAME} PUBLIC DEBUG=false)
-endif()
+    if(CMAKE_BUILD_TYPE MATCHES Debug)
+        target_compile_definitions(${target_name} PUBLIC DEBUG=true)
+    else()
+        target_compile_definitions(${target_name} PUBLIC DEBUG=false)
+    endif()
 
-target_compile_options(${PROJECT_NAME} PUBLIC
-    -std=c++2b -Wall -Wunused -mavx2 -Werror
-    -Wno-format -Wno-switch
-    -Wno-deprecated-declarations -march=native
-    $<$<CONFIG:Release>:-O3 -finline-functions -mtune=native -flto>
-)
+    target_compile_options(${target_name} PUBLIC
+        -std=c++20 -Wall -Wunused -mavx2 -Werror
+        -Wno-format -Wno-switch
+        -Wno-deprecated-declarations -march=native
+        $<$<CONFIG:Release>:-O3 -finline-functions -mtune=native>
+    )
+endfunction()
+
+make_target(workspace_watcher workspace.cpp)
+
+make_target(title_watcher title.cpp)
+
